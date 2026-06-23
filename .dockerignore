@@ -1,0 +1,27 @@
+# Exclude dependency dirs and build output from Docker build context
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/.pnpm-store
+**/*.tsbuildinfo
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Git / CI / docs
+.git
+.github
+**/.vscode
+**/.idea
+*.md
+!important.md
+
+# Local data
+.pgdata
+.redisdata
+
+# Logs
+**/*.log

@@ -1,0 +1,78 @@
+name: supportos
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: supportos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-supportos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-supportos}
+      POSTGRES_DB: ${POSTGRES_DB:-supportos}
+    ports:
+      - "5432:5432"
+    volumes:
+      - supportos-pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-supportos} -d ${POSTGRES_DB:-supportos}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - supportos-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: supportos-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - supportos-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - supportos-net
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: supportos-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-supportos}:${POSTGRES_PASSWORD:-supportos}@postgres:5432/${POSTGRES_DB:-supportos}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    networks:
+      - supportos-net
+
+networks:
+  supportos-net:
+    name: supportos-net
+    driver: bridge
+
+volumes:
+  supportos-pgdata:
+    name: supportos-pgdata
+  supportos-redisdata:
+    name: supportos-redisdata
