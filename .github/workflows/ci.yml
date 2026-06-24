@@ -11,6 +11,26 @@ jobs:
     name: Lint, Typecheck & Test
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: supportos
+          POSTGRES_PASSWORD: supportos
+          POSTGRES_DB: supportos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supportos -d supportos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://supportos:supportos@localhost:5432/supportos
+      DATABASE_URL_TEST: postgres://supportos:supportos@localhost:5432/supportos_test
+      TEST_DB_ADMIN_URL: postgres://supportos:supportos@localhost:5432/postgres
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -15,7 +15,10 @@
     "start": "pnpm --filter @supportos/api start",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "db:migrate:up": "pnpm --filter @supportos/db migrate:up",
+    "db:migrate:down": "pnpm --filter @supportos/db migrate:down",
+    "db:migrate:create": "pnpm --filter @supportos/db migrate:create"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["esbuild"]

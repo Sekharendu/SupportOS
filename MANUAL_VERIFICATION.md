@@ -1,6 +1,6 @@
 # Manual verification — Phase 1 scaffolding
 
-This verifies the Definition of Done for Phase 1, Prompt 1 of 6.
+This verifies the Definition of Done for Phase 1, Prompts 1–2 of 6.
 
 ## Prerequisites
 
@@ -56,7 +56,64 @@ docker compose exec postgres psql -U supportos -d supportos -c "\dx vector"
 
 Expected output shows the `vector` extension installed.
 
-### 5. Tear down
+### 5. Database migrations (Prompt 2)
+
+Start Postgres only, then apply migrations against the dev database:
+
+```bash
+docker compose up -d postgres
+pnpm install
+pnpm db:migrate:up
+```
+
+Confirm all 8 core tables exist (plus the `pgmigrations` tracking table):
+
+```bash
+docker compose exec postgres psql -U supportos -d supportos -c '\dt'
+```
+
+Expected `public` tables:
+
+```
+ audit_logs | table | supportos
+ api_usage_logs | table | supportos
+ conversations | table | supportos
+ document_chunks | table | supportos
+ documents | table | supportos
+ messages | table | supportos
+ organizations | table | supportos
+ pgmigrations | table | supportos
+ users | table | supportos
+```
+
+Confirm `document_chunks.embedding` is `vector(1536)`:
+
+```bash
+docker compose exec postgres psql -U supportos -d supportos -c '\d document_chunks'
+```
+
+Expected column line:
+
+```
+ embedding  | vector(1536) |
+```
+
+Confirm `pgvector` extension is enabled:
+
+```bash
+docker compose exec postgres psql -U supportos -d supportos -c "\dx vector"
+```
+
+Reverse the migration and verify the tables are dropped:
+
+```bash
+pnpm db:migrate:down
+docker compose exec postgres psql -U supportos -d supportos -c '\dt'
+```
+
+Expected: only `pgmigrations` remains in `public` (the 8 core tables dropped).
+
+### 6. Tear down
 
 ```bash
 docker compose down
@@ -74,3 +131,7 @@ docker compose down -v
 - [x] GET /health returns 200
 - [x] CI workflow runs lint + typecheck successfully on a clean checkout
 - [x] No business logic, schema, or auth code present yet
+- [x] All 8 core tables created via migration with correct columns/types/FKs
+- [x] pgvector extension enabled; `document_chunks.embedding` is `VECTOR(1536)`
+- [x] Migration up/down both verified to work cleanly
+- [x] Integration test passes against a dedicated test database (`supportos_test`), never dev data
