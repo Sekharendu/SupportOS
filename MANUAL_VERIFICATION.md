@@ -1,6 +1,6 @@
 # Manual verification — Phase 1 scaffolding
 
-This verifies the Definition of Done for Phase 1, Prompts 1–2 of 6.
+This verifies the Definition of Done for Phase 1, Prompts 1–3 of 6.
 
 ## Prerequisites
 
@@ -113,7 +113,56 @@ docker compose exec postgres psql -U supportos -d supportos -c '\dt'
 
 Expected: only `pgmigrations` remains in `public` (the 8 core tables dropped).
 
-### 6. Tear down
+### 6. Organization signup (Prompt 3)
+
+Prerequisites:
+
+- Postgres running (`docker compose up -d postgres`) with migrations applied (`pnpm db:migrate:up`).
+- API running (`pnpm dev` on port 4000).
+- Cloud Supabase project env vars set for the API process:
+  ```
+  export SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+  export SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+  export DATABASE_URL=postgres://supportos:supportos@localhost:5432/supportos
+  ```
+  (Use a `.env` file or your shell — do not commit the real service-role key.)
+
+Create a new organization + owner:
+
+```bash
+curl -i -X POST localhost:4000/api/v1/organizations/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_name":"Acme","email":"owner@acme.com","password":"S3cret!xx"}'
+```
+
+Expected response: `HTTP/1.1 201 Created` and a JSON body:
+
+```json
+{ "organization_id": "<uuid>", "user_id": "<uuid>", "email": "owner@acme.com" }
+```
+
+Confirm the rows exist in the app DB:
+
+```bash
+docker compose exec postgres psql -U supportos -d supportos -c "SELECT id, name FROM organizations;"
+docker compose exec postgres psql -U supportos -d supportos -c "SELECT id, email, role, organization_id FROM users;"
+```
+
+Expect one `organizations` row named `Acme` and one `users` row whose `role = owner` and whose `organization_id` matches the `organizations.id`. The `users.id` equals the Supabase auth user's UUID.
+
+Confirm the auth user exists in the Supabase project (Supabase Studio → Authentication → Users, or via the admin API) with the same email and `id` matching `users.id`.
+
+Duplicate email rejection — re-run the same curl:
+
+```bash
+curl -i -X POST localhost:4000/api/v1/organizations/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_name":"Acme2","email":"owner@acme.com","password":"S3cret!xx"}'
+```
+
+Expected: `HTTP/1.1 409 Conflict` and `{"error":"Email already registered"}`. No new `organizations` or `users` rows appear in psql.
+
+### 7. Tear down
 
 ```bash
 docker compose down
@@ -135,3 +184,7 @@ docker compose down -v
 - [x] pgvector extension enabled; `document_chunks.embedding` is `VECTOR(1536)`
 - [x] Migration up/down both verified to work cleanly
 - [x] Integration test passes against a dedicated test database (`supportos_test`), never dev data
+- [x] POST /api/v1/organizations/signup creates org + owner user atomically
+- [x] Duplicate signups are rejected with a clear error
+- [x] Transaction rollback verified under simulated failure
+- [x] No orphaned auth users or DB rows after a failed signup attempt
