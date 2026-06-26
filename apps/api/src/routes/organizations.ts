@@ -11,11 +11,15 @@ import {
   DuplicateEmailError,
   type SignupDeps,
 } from '../services/signup.js';
+import { regenerateApiKey } from '../services/regenerate-key.js';
+import { requireApiKey } from '../middleware/api-key-auth.js';
+import { rateLimit } from '../middleware/rate-limit.js';
 
 export const organizationsRouter = Router();
 
 let pool: Pool | null = null;
 function getPool(): Pool {
+  if (depsOverride?.pool) return depsOverride.pool;
   if (!pool) pool = createPool({ max: 4 });
   return pool;
 }
@@ -79,11 +83,29 @@ organizationsRouter.post(
         organization_id: created.organizationId,
         user_id: created.userId,
         email: created.email,
+        api_key: created.apiKey,
       });
     } catch (err) {
       if (err instanceof DuplicateEmailError) {
         return res.status(409).json({ error: 'Email already registered' });
       }
+      return next(err);
+    }
+  },
+);
+
+organizationsRouter.post(
+  '/regenerate-key',
+  requireApiKey,
+  rateLimit,
+  async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.organization) {
+      return res.status(500).json({ error: 'Internal error' });
+    }
+    try {
+      const result = await regenerateApiKey(getPool(), req.organization.id);
+      return res.status(201).json({ api_key: result.apiKey });
+    } catch (err) {
       return next(err);
     }
   },

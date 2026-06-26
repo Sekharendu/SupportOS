@@ -1,6 +1,6 @@
 # Manual verification — Phase 1 scaffolding
 
-This verifies the Definition of Done for Phase 1, Prompts 1–3 of 6.
+This verifies the Definition of Done for Phase 1, Prompts 1–4 of 6.
 
 ## Prerequisites
 
@@ -162,7 +162,115 @@ curl -i -X POST localhost:4000/api/v1/organizations/signup \
 
 Expected: `HTTP/1.1 409 Conflict` and `{"error":"Email already registered"}`. No new `organizations` or `users` rows appear in psql.
 
-### 7. Tear down
+### 7. API key auth + rate limiting (Prompt 4)
+
+Prerequisites:
+
+- Postgres and Redis running: `docker compose up -d postgres redis`
+- Migrations applied: `pnpm db:migrate:up`
+- API running: `pnpm dev` (port 4000)
+- `.env` contains `API_KEY_PEPPER=<your-random-32-char-string>`
+
+#### Step 1 — Sign up to obtain an API key
+
+```bash
+curl -i -X POST localhost:4000/api/v1/organizations/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_name":"Acme","email":"owner@acme.com","password":"S3cret!xx"}'
+```
+
+Expected `201` response (the `api_key` field appears **exactly once** — store it; it is never returned again):
+
+```json
+{
+  "organization_id": "...",
+  "user_id": "...",
+  "email": "owner@acme.com",
+  "api_key": "AbCdEfGhIjKlMnOpQrStUvWxYz1234567890-_abc"
+}
+```
+
+#### Step 2 — Valid key → 200
+
+```bash
+curl -i -H 'X-API-Key: <your-api-key>' localhost:4000/api/v1/whoami
+```
+
+Expected `200`:
+
+```json
+{ "organization_id": "...", "name": "Acme", "rate_limit_per_min": 60 }
+```
+
+Rate-limit headers are present: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
+
+#### Step 3 — Invalid key → 401
+
+```bash
+curl -i -H 'X-API-Key: wrong-key' localhost:4000/api/v1/whoami
+```
+
+Expected `401`:
+
+```json
+{ "error": "Invalid API key" }
+```
+
+#### Step 4 — Missing header → 401
+
+```bash
+curl -i localhost:4000/api/v1/whoami
+```
+
+Expected `401`:
+
+```json
+{ "error": "Missing API key" }
+```
+
+#### Step 5 — Rate limit exceeded → 429
+
+Repeatedly call the endpoint to exceed `rate_limit_per_min` (default 60):
+
+```bash
+for i in $(seq 1 65); do
+  curl -s -o /dev/null -w "%{http_code}\n" \
+    -H 'X-API-Key: <your-api-key>' \
+    localhost:4000/api/v1/whoami
+done
+```
+
+Expected: first ~60 lines print `200`, the remaining lines print `429`. The `429` response body:
+
+```json
+{ "error": "Rate limit exceeded", "retry_after": 30 }
+```
+
+And the `Retry-After` response header is set.
+
+#### Step 6 — Regenerate API key
+
+```bash
+KEY=$(curl -s -X POST localhost:4000/api/v1/organizations/regenerate-key \
+  -H 'X-API-Key: <your-old-key>' | jq -r .api_key)
+echo "New key: $KEY"
+```
+
+Expected `201` with a new `api_key`. The old key immediately stops working:
+
+```bash
+curl -i -H 'X-API-Key: <your-old-key>' localhost:4000/api/v1/whoami
+# → 401 Invalid API key
+```
+
+And the new key works:
+
+```bash
+curl -i -H "X-API-Key: $KEY" localhost:4000/api/v1/whoami
+# → 200
+```
+
+### 8. Tear down
 
 ```bash
 docker compose down
@@ -188,3 +296,7 @@ docker compose down -v
 - [x] Duplicate signups are rejected with a clear error
 - [x] Transaction rollback verified under simulated failure
 - [x] No orphaned auth users or DB rows after a failed signup attempt
+- [x] Raw API key is returned exactly once and never persisted in plaintext
+- [x] Auth middleware correctly resolves org from a valid key, rejects invalid ones
+- [x] Basic rate-limit middleware enforces organizations.rate_limit_per_min using Redis
+- [x] All tests run against test DB/Redis, not dev data

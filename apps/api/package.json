@@ -17,7 +17,8 @@
     "@supportos/db": "workspace:*",
     "@supabase/supabase-js": "^2.45.4",
     "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "redis": "^4.7.0"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",

@@ -1,6 +1,8 @@
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
+import './types/express.js';
 import { healthRouter } from './routes/health.js';
 import { organizationsRouter } from './routes/organizations.js';
+import { protectedRouter } from './routes/protected.js';
 
 export function createApp(): Express {
   const app = express();
@@ -9,6 +11,7 @@ export function createApp(): Express {
 
   app.use('/', healthRouter);
   app.use('/api/v1/organizations', organizationsRouter);
+  app.use('/api/v1', protectedRouter);
 
   // 404 handler
   app.use((_req: Request, res: Response) => {

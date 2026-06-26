@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Pool, PoolClient } from 'pg';
 import type { SignupInput } from '../validation/index.js';
+import { generateRawApiKey, hashApiKey } from '../crypto/api-keys.js';
 
 export interface SignupResult {
   organizationId: string;
   userId: string;
   email: string;
+  apiKey: string;
 }
 
 export type SignupDeps = {
@@ -127,9 +129,12 @@ export async function createOrganizationAndOwner(
     client = await deps.pool.connect();
     await client.query('BEGIN');
 
+    const rawApiKey = generateRawApiKey();
+    const apiKeyHash = hashApiKey(rawApiKey);
+
     const orgResult = await client.query<{ id: string }>(
-      `INSERT INTO organizations (name) VALUES ($1) RETURNING id`,
-      [orgName],
+      `INSERT INTO organizations (name, api_key_hash) VALUES ($1, $2) RETURNING id`,
+      [orgName, apiKeyHash],
     );
     const organizationId = orgResult.rows[0]!.id;
 
@@ -146,7 +151,7 @@ export async function createOrganizationAndOwner(
 
     await client.query('COMMIT');
 
-    return { organizationId, userId: authUserId, email };
+    return { organizationId, userId: authUserId, email, apiKey: rawApiKey };
   } catch {
     // 5. Compensating cleanup: the transaction failed, so we must
     //    roll back the app DB and delete the orphaned Supabase auth user.
@@ -158,11 +163,6 @@ export async function createOrganizationAndOwner(
       // to attempt the auth-user cleanup. The client will be released below.
       console.error('ROLLBACK failed during signup cleanup', rollbackErr);
     }
-
-    // The Supabase auth user is otherwise orphaned: delete it. This call
-    // cannot be part of the app-DB transaction (it lives in another DB),
-    // hence the compensating action. If this fails too, we have an orphan
-    // — we log and write an audit_logs row so ops can reconcile manually.
     try {
       const { error: deleteErr } =
         await deps.supabaseAdmin.auth.admin.deleteUser(authUserId);

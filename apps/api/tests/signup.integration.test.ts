@@ -8,7 +8,7 @@ import {
 } from '../src/services/signup.js';
 import {
   buildSupabaseAdmin,
-  integrationReady,
+  signupIntegrationReady,
   probeEnv,
   safeDeleteUser,
   setupTestDatabase,
@@ -22,7 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 const env: IntegrationEnv = await probeEnv();
 
-describe.skipIf(!integrationReady(env))('POST /api/v1/organizations/signup (integration)', () => {
+describe.skipIf(!signupIntegrationReady(env))('POST /api/v1/organizations/signup (integration)', () => {
   let pool: Pool;
   let supabaseAdmin: SupabaseClient;
 
