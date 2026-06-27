@@ -90,6 +90,16 @@ export function middlewareIntegrationReady(env: IntegrationEnv): boolean {
   return env.adminReachable && env.redisReachable && env.pepperReady;
 }
 
+/** E2E tests need ALL four: Postgres + Redis + Supabase + API_KEY_PEPPER. */
+export function e2eIntegrationReady(env: IntegrationEnv): boolean {
+  return (
+    env.adminReachable &&
+    env.redisReachable &&
+    env.pepperReady &&
+    env.supabaseReady
+  );
+}
+
 export async function setupTestDatabase(): Promise<pg.Pool> {
   await adminExec('DROP DATABASE IF EXISTS supportos_test');
   await adminExec('CREATE DATABASE supportos_test');

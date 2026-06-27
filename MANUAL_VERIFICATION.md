@@ -1,6 +1,6 @@
 # Manual verification — Phase 1 scaffolding
 
-This verifies the Definition of Done for Phase 1, Prompts 1–4 of 6.
+This verifies the Definition of Done for Phase 1, Prompts 1–5 of 6.
 
 ## Prerequisites
 
@@ -270,7 +270,113 @@ curl -i -H "X-API-Key: $KEY" localhost:4000/api/v1/whoami
 # → 200
 ```
 
-### 8. Tear down
+### 8. End-to-end Phase 1 flow (Prompt 5)
+
+Reproduces the full signup → key → authenticated request → rate-limit-exceeded flow by hand in one continuous sequence.
+
+Prerequisites:
+
+- Postgres + Redis running: `docker compose up -d postgres redis`
+- Migrations applied: `pnpm db:migrate:up`
+- API running: `pnpm dev` (port 4000)
+- `.env` contains `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `API_KEY_PEPPER`
+
+#### Step 1 — Sign up and capture the API key
+
+```bash
+RESP=$(curl -s -X POST localhost:4000/api/v1/organizations/signup \
+  -H 'Content-Type: application/json' \
+  -d '{"organization_name":"E2E Test","email":"e2e@test.com","password":"S3cret!xx"}')
+
+API_KEY=$(echo $RESP | jq -r .api_key)
+ORG_ID=$(echo $RESP | jq -r .organization_id)
+USER_ID=$(echo $RESP | jq -r .user_id)
+
+echo "Org: $ORG_ID"
+echo "User: $USER_ID"
+echo "API Key: $API_KEY"
+```
+
+Expected: the `api_key` is a 43-char string. Store it — it is never returned again.
+
+#### Step 2 — Confirm DB state after signup
+
+```bash
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "SELECT id, name, api_key_hash, rate_limit_per_min FROM organizations;"
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "SELECT id, email, role, organization_id FROM users;"
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "SELECT COUNT(*) AS audit_logs FROM audit_logs;"
+```
+
+Expected: 1 org row (name=`E2E Test`, 64-char hex hash, `rate_limit_per_min=60`), 1 user row (role=`owner`, FK matches org), 0 audit logs.
+
+#### Step 3 — Authenticated request → 200
+
+```bash
+curl -i -H "X-API-Key: $API_KEY" localhost:4000/api/v1/whoami
+```
+
+Expected `200` with `organization_id`, `name`, and rate-limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`).
+
+#### Step 4 — Lower the rate limit for faster testing
+
+```bash
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "UPDATE organizations SET rate_limit_per_min = 3 WHERE id = '$ORG_ID';"
+docker compose exec -T redis redis-cli -n 0 FLUSHDB
+```
+
+#### Step 5 — Exceed rate limit → 429
+
+```bash
+for i in $(seq 1 5); do
+  CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "X-API-Key: $API_KEY" localhost:4000/api/v1/whoami)
+  echo "Call $i: $CODE"
+done
+```
+
+Expected output:
+
+```
+Call 1: 200
+Call 2: 200
+Call 3: 200
+Call 4: 429
+Call 5: 429
+```
+
+Call 4 response body:
+
+```json
+{ "error": "Rate limit exceeded", "retry_after": 30 }
+```
+
+#### Step 6 — Final DB state check (no orphans, no audit logs)
+
+```bash
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "SELECT COUNT(*) AS orgs FROM organizations;
+   SELECT COUNT(*) AS users FROM users;
+   SELECT COUNT(*) AS audits FROM audit_logs;"
+```
+
+Expected: orgs=1, users=1, audits=0. No new rows, no orphaned data.
+
+#### Step 7 — Clean up (optional)
+
+Delete the test organization and its auth user manually, or via:
+
+```bash
+docker compose exec -T postgres psql -U supportos -d supportos -c \
+  "DELETE FROM users WHERE organization_id = '$ORG_ID';
+   DELETE FROM organizations WHERE id = '$ORG_ID';"
+```
+
+And delete the Supabase auth user from the Supabase dashboard (Authentication → Users).
+
+### 9. Tear down
 
 ```bash
 docker compose down
@@ -300,3 +406,6 @@ docker compose down -v
 - [x] Auth middleware correctly resolves org from a valid key, rejects invalid ones
 - [x] Basic rate-limit middleware enforces organizations.rate_limit_per_min using Redis
 - [x] All tests run against test DB/Redis, not dev data
+- [x] Full signup-to-rate-limited-request flow passes as one integration test
+- [x] Manual script reproduces the same result by hand
+- [x] No regressions in any Phase 1 component
